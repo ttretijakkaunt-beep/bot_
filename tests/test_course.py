@@ -12,7 +12,6 @@ from python_learning_app.course import (
     check_solution,
     run_python,
 )
-from python_learning_app.explainer import explain_code_selection
 
 
 SOLUTIONS = {
@@ -55,38 +54,17 @@ class CourseTests(unittest.TestCase):
                 self.assertTrue(guide.example_code.strip())
                 self.assertTrue(guide.example_output.strip())
                 self.assertGreaterEqual(len(guide.steps), 3)
+                self.assertGreaterEqual(len(guide.parts), 3)
+                self.assertTrue(guide.common_mistake.strip())
 
-    def test_f_prefix_is_explained_when_a_single_letter_is_selected(self):
-        source = 'print(f"Привет, {name}!")'
-        offset = source.index("f\"")
-        title, explanation = explain_code_selection(source, offset, "f")
-        self.assertIn("f-строки", title)
-        self.assertIn("фигурных скобках", explanation)
-        self.assertIn("Без f", explanation)
-
-    def test_f_string_quotes_are_explained(self):
-        source = 'print(f"Привет, {name}!")'
-        offset = source.index('"')
-        title, explanation = explain_code_selection(source, offset, '"')
-        self.assertIn("Кавычки", title)
-        self.assertIn("границы", explanation)
-
-    def test_f_string_braces_are_explained(self):
-        source = 'print(f"Привет, {name}!")'
-        offset = source.index("{")
-        title, explanation = explain_code_selection(source, offset, "{")
-        self.assertIn("место для значения", title)
-        self.assertIn("переменной", explanation)
-
-    def test_assignment_and_print_words_are_explained(self):
-        source = 'message = "Привет"\nprint(message)'
-        title, explanation = explain_code_selection(source, source.index("="), "=")
-        self.assertIn("присваивание", title)
-        self.assertIn("не проверка равенства", explanation)
-        title, _ = explain_code_selection(source, source.index("print"), "print")
-        self.assertIn("вывод на экран", title)
-        title, _ = explain_code_selection(source, source.index("print"), "p")
-        self.assertIn("вывод на экран", title)
+    def test_f_string_lesson_explains_the_prefix_and_braces_directly(self):
+        guide = LESSON_GUIDES["input"]
+        details = " ".join(explanation for _part, explanation in guide.parts)
+        self.assertIn("префикс форматируемой строки", details)
+        self.assertIn("фигурных скобках", details)
+        self.assertIn("Без f", details)
+        self.assertTrue(guide.comparison_code)
+        self.assertTrue(guide.comparison_output)
 
     def test_all_reference_solutions_pass(self):
         for lesson_id, source in SOLUTIONS.items():

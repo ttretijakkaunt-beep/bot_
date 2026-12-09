@@ -21,7 +21,6 @@ from .course import (
     check_solution,
     run_python,
 )
-from .explainer import explain_code_selection
 
 
 COLORS = {
@@ -323,8 +322,8 @@ class PythonLearningApp(tk.Tk):
         tk.Label(
             help_bar,
             text=(
-                "Слева открой подробный разбор: там пример и шаги. Напиши код справа. "
-                "«Запустить» покажет результат, «Проверить» зачтёт задание. "
+                "Слева открой «Подробное объяснение»: там разобраны части кода и типичные ошибки. "
+                "Пиши код справа. «Запустить» покажет результат, «Проверить» зачтёт урок. "
                 "Для input() вводи значения в поле под редактором."
             ),
             bg=COLORS["panel_alt"],
@@ -375,7 +374,7 @@ class PythonLearningApp(tk.Tk):
         self.concept_label.pack(fill="x", anchor="w", pady=(8, 10))
         self.guide_button = self._button(
             panel_pad,
-            "Подробно: пример и шаги  →",
+            "Подробное объяснение  →",
             self._open_lesson_guide,
             kind="secondary",
             anchor="w",
@@ -946,9 +945,7 @@ class PythonLearningApp(tk.Tk):
         document.insert("end", "ПОЧЕМУ ЭТО ВАЖНО\n", "section")
         document.insert("end", guide.explanation + "\n\n", "body")
         document.insert("end", "ПРИМЕР КОДА\n", "section")
-        code_start = document.index("end-1c")
         document.insert("end", guide.example_code.rstrip() + "\n", "code")
-        code_end = document.index("end-1c")
         document.insert("end", "ВВОД ДЛЯ ПРИМЕРА\n", "section")
         document.insert(
             "end",
@@ -957,74 +954,33 @@ class PythonLearningApp(tk.Tk):
         )
         document.insert("end", "ЧТО ПОЯВИТСЯ В РЕЗУЛЬТАТЕ\n", "section")
         document.insert("end", guide.example_output + "\n", "output")
+
+        if guide.comparison_code:
+            document.insert("end", "СРАВНЕНИЕ: ЧТО БУДЕТ БЕЗ ВАЖНОЙ ЧАСТИ\n", "section")
+            document.insert("end", guide.comparison_code + "\n", "code")
+            document.insert("end", guide.comparison_output + "\n", "output")
+            document.insert("end", guide.comparison_explanation + "\n", "body")
+
+        document.insert("end", "РАЗБОР КАЖДОЙ ЧАСТИ КОДА\n", "section")
+        for part, explanation in guide.parts:
+            document.insert("end", part + "\n", "code")
+            document.insert("end", explanation + "\n", "body")
+
         document.insert("end", "ЧТО ДЕЛАТЬ ПО ШАГАМ\n", "section")
         for step_number, step in enumerate(guide.steps, start=1):
             document.insert("end", f"{step_number}. {step}\n", "body")
+
+        document.insert("end", "ЧАСТАЯ ОШИБКА\n", "section")
+        document.insert("end", guide.common_mistake + "\n", "body")
         document.insert("end", "ТВОЯ ЗАДАЧА\n", "section")
         document.insert("end", lesson.task + "\n", "body")
-        document.insert(
-            "end",
-            "Подсказка, если застрял: " + lesson.hint,
-            "note",
-        )
+        document.insert("end", "ПОДСКАЗКА\n", "section")
+        document.insert("end", lesson.hint, "note")
         document.configure(state="disabled")
         document.see("1.0")
 
-        symbol_panel = tk.Frame(
-            window,
-            bg=COLORS["panel_alt"],
-            highlightbackground=COLORS["border"],
-            highlightthickness=1,
-        )
-        symbol_panel.grid(row=2, column=0, sticky="ew", padx=22, pady=(10, 0))
-        symbol_title = tk.Label(
-            symbol_panel,
-            text="Выдели слово или одну букву в примере кода — объясню её.",
-            bg=COLORS["panel_alt"],
-            fg=COLORS["blue"],
-            font=("Segoe UI", 9, "bold"),
-            anchor="w",
-            justify="left",
-        )
-        symbol_title.pack(fill="x", padx=11, pady=(8, 2))
-        symbol_description = tk.Label(
-            symbol_panel,
-            text="Например, выдели f перед кавычками, print, скобку или фигурные скобки { }.",
-            bg=COLORS["panel_alt"],
-            fg=COLORS["text"],
-            font=("Segoe UI", 9),
-            anchor="w",
-            justify="left",
-            wraplength=710,
-        )
-        symbol_description.pack(fill="x", padx=11, pady=(0, 8))
-        document.bind(
-            "<ButtonRelease-1>",
-            lambda event: self._explain_guide_selection(
-                event,
-                document,
-                guide.example_code,
-                code_start,
-                code_end,
-                symbol_title,
-                symbol_description,
-            ),
-        )
-        document.bind(
-            "<KeyRelease>",
-            lambda event: self._explain_guide_selection(
-                event,
-                document,
-                guide.example_code,
-                code_start,
-                code_end,
-                symbol_title,
-                symbol_description,
-            ),
-        )
-
         footer = tk.Frame(window, bg=COLORS["background"])
-        footer.grid(row=3, column=0, sticky="ew", padx=22, pady=14)
+        footer.grid(row=2, column=0, sticky="ew", padx=22, pady=14)
         self._button(
             footer,
             "Понятно, вернуться к коду",
@@ -1045,44 +1001,6 @@ class PythonLearningApp(tk.Tk):
             pass
         self._guide_window = None
         window.destroy()
-
-    def _explain_guide_selection(
-        self,
-        event,
-        document: tk.Text,
-        source: str,
-        code_start: str,
-        code_end: str,
-        title_label: tk.Label,
-        explanation_label: tk.Label,
-    ) -> None:
-        try:
-            selection_start = document.index("sel.first")
-            selection_end = document.index("sel.last")
-            if document.compare(selection_end, "<=", code_start) or document.compare(
-                selection_start, ">=", code_end
-            ):
-                return
-            start_index = code_start if document.compare(selection_start, "<", code_start) else selection_start
-            end_index = code_end if document.compare(selection_end, ">", code_end) else selection_end
-            selected_text = document.get(start_index, end_index)
-        except tk.TclError:
-            if event is None:
-                return
-            clicked_index = document.index(f"@{event.x},{event.y}")
-            if document.compare(clicked_index, "<", code_start) or document.compare(
-                clicked_index, ">=", code_end
-            ):
-                return
-            start_index = clicked_index
-            selected_text = ""
-
-        before_selection = document.get("1.0", start_index)
-        before_code = document.get("1.0", code_start)
-        offset = max(0, len(before_selection) - len(before_code))
-        title, explanation = explain_code_selection(source, offset, selected_text)
-        title_label.configure(text=title)
-        explanation_label.configure(text=explanation)
 
     def _toggle_hint(self) -> None:
         self._hint_visible = not self._hint_visible
