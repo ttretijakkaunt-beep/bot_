@@ -6,9 +6,10 @@ from telegram.ext import (
     ContextTypes,
 )
 import datetime
+import os
 
 # ---------- НАСТРОЙКИ ----------
-BOT_TOKEN = "8787803636:AAFwSRkXart9YXUZj-6iJfc9F24JKk654EE"
+BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 ADMIN_ID = 8655364185  # Твой Telegram ID
 
 # ---------- ДАННЫЕ СТРАН ----------
@@ -321,6 +322,8 @@ async def stats(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 # ---------- ЗАПУСК ----------
 def main():
+    if not BOT_TOKEN:
+        raise SystemExit("Задай переменную окружения TELEGRAM_BOT_TOKEN перед запуском бота.")
     app = Application.builder().token(BOT_TOKEN).build()
 
     app.add_handler(CommandHandler("start", start))

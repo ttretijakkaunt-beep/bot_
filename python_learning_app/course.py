@@ -1,0 +1,543 @@
+"""Учебные задания и проверка решений для курса Python."""
+
+from __future__ import annotations
+
+import ast
+import math
+import os
+import subprocess
+import sys
+import tempfile
+import threading
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+
+@dataclass(frozen=True)
+class RunResult:
+    """Результат запуска ученического кода в отдельном процессе."""
+
+    output: str
+    returncode: int
+    timed_out: bool = False
+    output_limited: bool = False
+
+
+@dataclass(frozen=True)
+class CheckResult:
+    """Итог проверки упражнения."""
+
+    passed: bool
+    message: str
+    run_result: RunResult | None = None
+
+
+ExpectedOutput = Callable[[str], str | None]
+
+
+@dataclass(frozen=True)
+class Lesson:
+    id: str
+    title: str
+    subtitle: str
+    concept: str
+    task: str
+    hint: str
+    starter_code: str
+    sample_input: str
+    expected_for_input: ExpectedOutput
+    required_nodes: tuple[str, ...] = ()
+    required_calls: tuple[str, ...] = ()
+    required_names: tuple[str, ...] = ()
+    required_assignments: tuple[str, ...] = ()
+    required_operators: tuple[str, ...] = ()
+    duration: str = "5 минут"
+
+
+def _fixed_output(value: str) -> ExpectedOutput:
+    return lambda _stdin: value
+
+
+def _first_line(stdin: str) -> str | None:
+    lines = stdin.splitlines()
+    return lines[0] if lines else None
+
+
+def _greeting_output(stdin: str) -> str | None:
+    name = _first_line(stdin)
+    return None if name is None else f"Привет, {name}!"
+
+
+def _sum_output(stdin: str) -> str | None:
+    parts = stdin.split()
+    if len(parts) < 2:
+        return None
+    try:
+        return str(int(parts[0]) + int(parts[1]))
+    except ValueError:
+        return None
+
+
+def _age_output(stdin: str) -> str | None:
+    line = _first_line(stdin)
+    if line is None:
+        return None
+    try:
+        age = int(line)
+    except ValueError:
+        return None
+    return "Доступ разрешён" if age >= 18 else "Пока рано"
+
+
+def _fahrenheit_output(stdin: str) -> str | None:
+    line = _first_line(stdin)
+    if line is None:
+        return None
+    try:
+        celsius = float(line)
+    except ValueError:
+        return None
+    if not math.isfinite(celsius):
+        return None
+    return str(celsius * 9 / 5 + 32)
+
+
+LESSONS: tuple[Lesson, ...] = (
+    Lesson(
+        id="first-print",
+        title="Привет, Python!",
+        subtitle="Запусти свою первую команду и выведи текст на экран.",
+        concept=(
+            "Команда print(...) показывает результат в окне программы. "
+            "Текст нужно заключить в кавычки: одинарные или двойные."
+        ),
+        task="Выведи в результат ровно эту фразу: «Привет, мир!»",
+        hint='Передай текст в print: print("Привет, мир!").',
+        starter_code="# Напиши здесь свою первую команду\n",
+        sample_input="",
+        expected_for_input=_fixed_output("Привет, мир!"),
+        required_calls=("print",),
+        duration="3 минуты",
+    ),
+    Lesson(
+        id="variables",
+        title="Переменные",
+        subtitle="Сохрани значение под именем и используй его в коде.",
+        concept=(
+            "Переменная — это имя для значения. Например, name = \"Аня\" "
+            "сохраняет текст, а print(name) выводит его без кавычек."
+        ),
+        task='Создай переменную message со значением «Аня» и выведи её.',
+        hint='Сначала напиши message = "Аня", затем print(message).',
+        starter_code="# Создай переменную message\n\n# Выведи её значение\n",
+        sample_input="",
+        expected_for_input=_fixed_output("Аня"),
+        required_calls=("print",),
+        required_names=("message",),
+        required_assignments=("message",),
+        duration="5 минут",
+    ),
+    Lesson(
+        id="input",
+        title="Ввод с клавиатуры",
+        subtitle="Научи программу отвечать на то, что вводит человек.",
+        concept=(
+            "input() читает одну строку ввода. Полученное значение можно "
+            "сохранить в переменную, а f-строка помогает вставить его в текст."
+        ),
+        task="Прочитай имя с помощью input() и выведи приветствие вида «Привет, Мира!».",
+        hint='Используй name = input(), затем print(f"Привет, {name}!").',
+        starter_code="# input() прочитает строку из поля «Ввод» ниже\n\n",
+        sample_input="Мира\n",
+        expected_for_input=_greeting_output,
+        required_calls=("input", "print"),
+        duration="5 минут",
+    ),
+    Lesson(
+        id="math",
+        title="Числа и вычисления",
+        subtitle="Прочитай два числа, сложи их и покажи ответ.",
+        concept=(
+            "input() возвращает текст, поэтому для вычислений его нужно "
+            "превратить в число. int(input()) читает целое число; оператор + складывает."
+        ),
+        task="Считай два целых числа (по одному на строку), сложи их и выведи сумму.",
+        hint="Два раза используй int(input()), затем выведи первое число + второе.",
+        starter_code=(
+            "# В поле «Ввод» уже есть два числа: 8 и 5\n"
+            "# Прочитай их через int(input()), сложи и выведи сумму\n"
+        ),
+        sample_input="8\n5\n",
+        expected_for_input=_sum_output,
+        required_calls=("input", "print"),
+        required_operators=("Add",),
+        duration="6 минут",
+    ),
+    Lesson(
+        id="conditions",
+        title="Условия if и else",
+        subtitle="Добавь программе выбор: что делать при разных условиях.",
+        concept=(
+            "Условие if проверяет выражение. Если оно истинно, выполняется один блок; "
+            "иначе срабатывает else. В Python блоки обозначаются отступами."
+        ),
+        task=(
+            "Прочитай возраст. Если ему 18 или больше — выведи «Доступ разрешён», "
+            "иначе выведи «Пока рано»."
+        ),
+        hint="Сравни age >= 18. После if и else поставь двоеточие, строки кода внутри отступи на 4 пробела.",
+        starter_code="age = int(input())\n\n# Добавь условие if / else\n",
+        sample_input="20\n",
+        expected_for_input=_age_output,
+        required_nodes=("If",),
+        required_calls=("input", "print"),
+        required_operators=("GtE",),
+        duration="7 минут",
+    ),
+    Lesson(
+        id="loops",
+        title="Цикл for",
+        subtitle="Повтори действие несколько раз без копирования строк.",
+        concept=(
+            "Цикл for проходит по значениям по очереди. range(1, 6) создаёт числа "
+            "от 1 до 5: правая граница не включается."
+        ),
+        task="С помощью цикла выведи числа от 1 до 5 — каждое на новой строке.",
+        hint="Попробуй: for number in range(1, 6): — и внутри цикла напечатай number.",
+        starter_code="# Повтори print(...) пять раз с помощью цикла for\n",
+        sample_input="",
+        expected_for_input=_fixed_output("1\n2\n3\n4\n5"),
+        required_nodes=("For",),
+        required_calls=("range", "print"),
+        duration="6 минут",
+    ),
+    Lesson(
+        id="lists",
+        title="Списки",
+        subtitle="Собери несколько значений в одну удобную коллекцию.",
+        concept=(
+            "Список хранит несколько значений в квадратных скобках: numbers = [4, 7, 2]. "
+            "Функция sum(numbers) складывает все числа из списка."
+        ),
+        task="Создай список [4, 7, 2, 9] и выведи сумму его чисел.",
+        hint="Назови список numbers, а затем вызови print(sum(numbers)).",
+        starter_code="# Создай список numbers и выведи сумму его элементов\n",
+        sample_input="",
+        expected_for_input=_fixed_output("22"),
+        required_nodes=("List",),
+        required_calls=("sum", "print"),
+        duration="6 минут",
+    ),
+    Lesson(
+        id="functions",
+        title="Функции",
+        subtitle="Упакуй повторно используемый кусочек программы в функцию.",
+        concept=(
+            "Функция начинается с def. Параметр получает значение при вызове, "
+            "а return возвращает результат туда, где функцию вызвали."
+        ),
+        task=(
+            'Создай функцию greet(name), которая возвращает приветствие. '
+            'Вызови её для имени «Мир» и выведи результат.'
+        ),
+        hint='Напиши def greet(name):, верни f-строку через return, затем print(greet("Мир")).',
+        starter_code="# Определи функцию greet(name)\n\n# Верни из неё приветствие и выведи результат вызова\n",
+        sample_input="",
+        expected_for_input=_fixed_output("Привет, Мир!"),
+        required_nodes=("FunctionDef", "Return"),
+        required_calls=("greet", "print"),
+        duration="7 минут",
+    ),
+    Lesson(
+        id="project",
+        title="Мини-проект: температура",
+        subtitle="Собери ввод, вычисления и вывод в маленькую программу.",
+        concept=(
+            "Для чисел с дробной частью используй float(input()). "
+            "Формула перевода из градусов Цельсия в Фаренгейты: °F = °C × 9 / 5 + 32."
+        ),
+        task=(
+            "Прочитай температуру в °C, вычисли градусы Fahrenheit по формуле "
+            "выше и выведи результат. Пример: 25 °C → 77 °F."
+        ),
+        hint="Сохрани float(input()) в переменную, вычисли формулу и передай результат в print().",
+        starter_code="# Переведи число из °C в °F: умножь на 9, раздели на 5 и прибавь 32\n",
+        sample_input="25\n",
+        expected_for_input=_fahrenheit_output,
+        required_nodes=("BinOp",),
+        required_calls=("input", "print"),
+        required_operators=("Mult", "Div", "Add"),
+        duration="10 минут",
+    ),
+)
+
+LESSON_BY_ID = {lesson.id: lesson for lesson in LESSONS}
+
+
+MAX_RUNTIME_SECONDS = 4
+MAX_SOURCE_CHARACTERS = 20_000
+MAX_INPUT_BYTES = 16_000
+MAX_OUTPUT_BYTES = 24_000
+_OUTPUT_LIMIT_MESSAGE = "\n\n[Вывод остановлен: достигнут лимит 24 КБ.]\n"
+
+
+def run_python(source: str, stdin: str = "") -> RunResult:
+    """Запускает код отдельным процессом с таймаутом и ограничением вывода.
+
+    Это не полноценная песочница: ученический код всё ещё запускается с правами
+    текущего пользователя. В приложении и README это явно отмечено.
+    """
+    if len(source) > MAX_SOURCE_CHARACTERS:
+        return RunResult(
+            "Код слишком длинный для одного запуска. Сократи его до 20 000 символов.",
+            returncode=1,
+        )
+
+    input_bytes = stdin.encode("utf-8", errors="replace")
+    if len(input_bytes) > MAX_INPUT_BYTES:
+        return RunResult(
+            "Слишком много входных данных. Используй не больше 16 КБ.",
+            returncode=1,
+        )
+
+    captured = bytearray()
+    output_limited = threading.Event()
+    process: subprocess.Popen[bytes] | None = None
+    reader_thread: threading.Thread | None = None
+    writer_thread: threading.Thread | None = None
+    timed_out = False
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="python-start-") as work_dir:
+            script_path = Path(work_dir) / "lesson.py"
+            script_path.write_text(source, encoding="utf-8")
+
+            creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+            if getattr(sys, "frozen", False):
+                # В .exe нельзя передать скрипт обычному python.exe: sys.executable — это
+                # само приложение. Запускаем его второй раз в скрытом worker-режиме.
+                command = [sys.executable, "--python-start-worker", str(script_path)]
+            else:
+                command = [sys.executable, "-I", "-X", "utf8", str(script_path)]
+            process = subprocess.Popen(
+                command,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                cwd=work_dir,
+                creationflags=creationflags,
+                bufsize=0,
+            )
+
+            def drain_output() -> None:
+                assert process is not None and process.stdout is not None
+                while True:
+                    chunk = process.stdout.read(4096)
+                    if not chunk:
+                        break
+                    remaining = MAX_OUTPUT_BYTES - len(captured)
+                    if remaining > 0:
+                        captured.extend(chunk[:remaining])
+                    if len(chunk) > max(remaining, 0):
+                        if not output_limited.is_set():
+                            output_limited.set()
+                            captured.extend(_OUTPUT_LIMIT_MESSAGE.encode("utf-8"))
+                            try:
+                                process.kill()
+                            except OSError:
+                                pass
+
+            def send_input() -> None:
+                assert process is not None and process.stdin is not None
+                try:
+                    process.stdin.write(input_bytes)
+                    process.stdin.flush()
+                except (BrokenPipeError, OSError):
+                    pass
+                finally:
+                    try:
+                        process.stdin.close()
+                    except OSError:
+                        pass
+
+            reader_thread = threading.Thread(target=drain_output, daemon=True)
+            writer_thread = threading.Thread(target=send_input, daemon=True)
+            reader_thread.start()
+            writer_thread.start()
+
+            try:
+                process.wait(timeout=MAX_RUNTIME_SECONDS)
+            except subprocess.TimeoutExpired:
+                timed_out = True
+                process.kill()
+                process.wait(timeout=2)
+
+            writer_thread.join(timeout=0.2)
+            reader_thread.join(timeout=1.5)
+            if process.stdout is not None:
+                process.stdout.close()
+            returncode = process.returncode if process.returncode is not None else 1
+
+    except (OSError, subprocess.SubprocessError) as exc:
+        if process is not None and process.poll() is None:
+            try:
+                process.kill()
+                process.wait(timeout=1)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        return RunResult(
+            f"Не удалось запустить Python: {exc}",
+            returncode=1,
+        )
+
+    output = captured.decode("utf-8", errors="replace")
+    return RunResult(
+        output=output,
+        returncode=returncode,
+        timed_out=timed_out,
+        output_limited=output_limited.is_set(),
+    )
+
+
+_NODE_HINTS = {
+    "If": "Добавь условие if / else.",
+    "For": "Добавь цикл for, чтобы повторить действие.",
+    "List": "Создай список в квадратных скобках, например [4, 7, 2, 9].",
+    "FunctionDef": "Определи функцию с помощью def.",
+    "Return": "Верни результат из функции с помощью return.",
+    "BinOp": "Добавь математическое выражение.",
+}
+_CALL_HINTS = {
+    "input": "Прочитай данные с помощью input().",
+    "print": "Покажи ответ с помощью print().",
+    "range": "Используй range(), чтобы получить последовательность чисел.",
+    "sum": "Используй sum(), чтобы сложить элементы списка.",
+    "greet": "Вызови свою функцию greet().",
+}
+_OPERATOR_HINTS = {
+    "Add": "Добавь оператор сложения +.",
+    "Mult": "Добавь оператор умножения *.",
+    "Div": "Добавь оператор деления /.",
+    "GtE": "Сравни возраст с помощью оператора >=.",
+}
+
+
+def _called_name(node: ast.expr) -> str | None:
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return None
+
+
+def _assignment_targets(tree: ast.AST) -> set[str]:
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, (ast.AnnAssign, ast.NamedExpr)):
+            targets = [node.target]
+        else:
+            continue
+        for target in targets:
+            names.update(child.id for child in ast.walk(target) if isinstance(child, ast.Name))
+    return names
+
+
+def _operator_names(tree: ast.AST) -> set[str]:
+    operators: set[str] = set()
+    for node in ast.walk(tree):
+        operator = getattr(node, "op", None)
+        if operator is not None:
+            operators.add(type(operator).__name__)
+        for operator in getattr(node, "ops", ()):
+            operators.add(type(operator).__name__)
+    return operators
+
+
+def _outputs_match(actual: str, expected: str) -> bool:
+    # Убираем только переводы строки в конце: пробелы и форматирование ответа важны.
+    actual = actual.replace("\r\n", "\n").rstrip("\n")
+    expected = expected.replace("\r\n", "\n").rstrip("\n")
+    if actual == expected:
+        return True
+
+    # Для дробного результата 77 и 77.0 считаются равными.
+    if "\n" not in actual and "\n" not in expected:
+        try:
+            left, right = float(actual), float(expected)
+        except ValueError:
+            return False
+        return math.isfinite(left) and math.isfinite(right) and math.isclose(
+            left, right, rel_tol=1e-9, abs_tol=1e-9
+        )
+    return False
+
+
+def check_solution(
+    lesson: Lesson,
+    source: str,
+    stdin: str,
+    runner: Callable[[str, str], RunResult] = run_python,
+) -> CheckResult:
+    """Проверяет синтаксис, наличие нужных конструкций и результат программы."""
+    try:
+        tree = ast.parse(source)
+    except SyntaxError as exc:
+        line = exc.lineno or 1
+        detail = exc.msg or "проверь синтаксис"
+        return CheckResult(False, f"Синтаксическая ошибка в строке {line}: {detail}.")
+
+    node_names = {type(node).__name__ for node in ast.walk(tree)}
+    missing_node = next((name for name in lesson.required_nodes if name not in node_names), None)
+    if missing_node:
+        return CheckResult(False, _NODE_HINTS.get(missing_node, "Добавь нужную конструкцию Python."))
+
+    calls = {
+        name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        if (name := _called_name(node.func)) is not None
+    }
+    missing_call = next((name for name in lesson.required_calls if name not in calls), None)
+    if missing_call:
+        return CheckResult(False, _CALL_HINTS.get(missing_call, f"Добавь вызов {missing_call}()."))
+
+    names = {node.id for node in ast.walk(tree) if isinstance(node, ast.Name)}
+    missing_name = next((name for name in lesson.required_names if name not in names), None)
+    if missing_name:
+        return CheckResult(False, f"Используй переменную {missing_name} в коде.")
+
+    assignments = _assignment_targets(tree)
+    missing_assignment = next(
+        (name for name in lesson.required_assignments if name not in assignments), None
+    )
+    if missing_assignment:
+        return CheckResult(False, f"Создай переменную {missing_assignment} и присвой ей значение.")
+
+    operators = _operator_names(tree)
+    missing_operator = next(
+        (name for name in lesson.required_operators if name not in operators), None
+    )
+    if missing_operator:
+        return CheckResult(
+            False,
+            _OPERATOR_HINTS.get(missing_operator, "Проверь математическое выражение."),
+        )
+
+    expected = lesson.expected_for_input(stdin)
+    if expected is None:
+        return CheckResult(False, "Проверь входные данные: для этого задания нужны значения из примера.")
+
+    result = runner(source, stdin)
+    if result.timed_out:
+        return CheckResult(False, "Программа выполнялась слишком долго. Проверь, не получился ли бесконечный цикл.", result)
+    if result.output_limited:
+        return CheckResult(False, "Слишком много вывода. Проверь, не печатает ли цикл без остановки.", result)
+    if result.returncode != 0:
+        return CheckResult(False, "Python нашёл ошибку при запуске. Посмотри подробности в окне результата.", result)
+    if not _outputs_match(result.output, expected):
+        return CheckResult(False, "Код запустился, но ответ пока не совпал с заданием. Сверь результат и условие.", result)
+
+    return CheckResult(True, "Отлично! Задание выполнено — урок пройден.", result)
