@@ -203,8 +203,16 @@ class CourseTests(unittest.TestCase):
         result = check_solution(LESSON_BY_ID["elif"], source, "10\n")
         self.assertFalse(result.passed)
         self.assertIn("дополнительном тесте с вводом 45", result.message)
-        self.assertIn("Ожидалось: Нужно потренироваться", result.run_result.output)
-        self.assertIn("Получено: Низкий", result.run_result.output)
+        self.assertIn("Ожидалось: 'Нужно потренироваться'", result.run_result.output)
+        self.assertIn("Получено: 'Низкий'", result.run_result.output)
+
+    def test_elif_accepts_visually_identical_mixed_script_output(self):
+        source = SOLUTIONS["elif"].replace(
+            "Нужно потренироваться",
+            "Нужн\u006f потренироваться ",
+        )
+        result = check_solution(LESSON_BY_ID["elif"], source, "45\n")
+        self.assertTrue(result.passed, result.message)
 
     def test_elif_requires_multiple_branches(self):
         source = (

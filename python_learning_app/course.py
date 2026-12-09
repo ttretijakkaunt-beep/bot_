@@ -1736,12 +1736,52 @@ def _operator_names(tree: ast.AST) -> set[str]:
     return operators
 
 
+_LATIN_CYRILLIC_LOOKALIKES = str.maketrans(
+    {
+        "A": "А",
+        "a": "а",
+        "B": "В",
+        "C": "С",
+        "c": "с",
+        "E": "Е",
+        "e": "е",
+        "H": "Н",
+        "K": "К",
+        "k": "к",
+        "M": "М",
+        "m": "м",
+        "O": "О",
+        "o": "о",
+        "P": "Р",
+        "p": "р",
+        "T": "Т",
+        "X": "Х",
+        "x": "х",
+        "Y": "У",
+        "y": "у",
+    }
+)
+
+
+def _normalize_output_for_comparison(output: str) -> str:
+    output = unicodedata.normalize("NFKC", output).replace("\r\n", "\n").replace("\r", "\n")
+    output = "".join(character for character in output if unicodedata.category(character) != "Cf")
+    output = "\n".join(line.rstrip(" \t") for line in output.split("\n")).rstrip("\n")
+    return output
+
+
 def _outputs_match(actual: str, expected: str) -> bool:
-    # Убираем только переводы строки в конце: пробелы и форматирование ответа важны.
-    actual = actual.replace("\r\n", "\n").rstrip("\n")
-    expected = expected.replace("\r\n", "\n").rstrip("\n")
+    actual = _normalize_output_for_comparison(actual)
+    expected = _normalize_output_for_comparison(expected)
     if actual == expected:
         return True
+
+    contains_cyrillic = any("\u0400" <= character <= "\u052F" for character in expected)
+    if contains_cyrillic:
+        if actual.translate(_LATIN_CYRILLIC_LOOKALIKES) == expected.translate(
+            _LATIN_CYRILLIC_LOOKALIKES
+        ):
+            return True
 
     # Для дробного результата 77 и 77.0 считаются равными.
     if "\n" not in actual and "\n" not in expected:
@@ -1972,8 +2012,8 @@ def check_solution(
                 output=(
                     f"Проверка не пройдена при {case_label}.\n"
                     f"Ввод: {input_label}\n"
-                    f"Ожидалось: {expected or '(ничего не выведено)'}\n"
-                    f"Получено: {actual or '(ничего не выведено)'}"
+                    f"Ожидалось: {expected!r}\n"
+                    f"Получено: {actual!r}"
                 ),
                 returncode=result.returncode,
             )
