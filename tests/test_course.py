@@ -41,10 +41,102 @@ SOLUTIONS = {
 }
 
 
+SOLUTIONS.update({
+    "multiple-lines": 'print("Я учу Python")\nprint("Шаг за шагом")',
+    "update-variable": 'score = 5\nscore = score + 3\nprint(score)',
+    "division-remainder": 'number = int(input())\nprint(number // 5)\nprint(number % 5)',
+    "types": 'value = float(input())\nprint(value + 0.5)',
+    "formatting": 'name = input()\npoints = int(input())\nprint(f"{name}: {points} очков")',
+    "comparisons": 'age = int(input())\nprint(age >= 18)',
+    "elif": (
+        'score = int(input())\n'
+        'if score >= 90:\n'
+        '    print("Отлично")\n'
+        'elif score >= 70:\n'
+        '    print("Хорошо")\n'
+        'else:\n'
+        '    print("Нужно потренироваться")'
+    ),
+    "logic": (
+        'age = int(input())\n'
+        'ticket = input()\n'
+        'if age >= 18 and ticket == "да":\n'
+        '    print("Проходи!")\n'
+        'else:\n'
+        '    print("Нужны билет и возраст 18+")'
+    ),
+    "range-step": 'for number in range(10, 0, -2):\n    print(number)',
+    "while": 'number = 1\nwhile number <= 5:\n    print(number)\n    number += 1',
+    "accumulator": (
+        'total = 0\n'
+        'for number in range(1, 6):\n'
+        '    total += number\n'
+        'print(total)'
+    ),
+    "strings": 'word = input().strip()\nprint(word.upper())',
+    "string-index": 'word = input()\nprint(word[0])\nprint(word[-1])',
+    "list-edit": 'numbers = [3, 5, 8]\nnumbers.append(13)\nprint(numbers)',
+    "list-loop": (
+        'colors = ["красный", "зелёный", "синий"]\n'
+        'for color in colors:\n'
+        '    print(color)'
+    ),
+    "dictionaries": 'prices = {"яблоко": 30, "груша": 25}\nprint(prices["груша"])',
+    "collection-tools": 'numbers = [3, 8, 4, 10]\nprint(len(numbers), min(numbers), max(numbers))',
+    "function-parameters": (
+        'def rectangle_area(width, height):\n'
+        '    return width * height\n'
+        'print(rectangle_area(4, 3))'
+    ),
+    "function-return": (
+        'def is_even(number):\n'
+        '    return number % 2 == 0\n'
+        'print(is_even(10))\n'
+        'print(is_even(9))'
+    ),
+    "project-receipt": (
+        'price = float(input())\n'
+        'count = int(input())\n'
+        'total = price * count\n'
+        'print(total)'
+    ),
+    "project-password": (
+        'password = input()\n'
+        'if len(password) >= 8:\n'
+        '    print("Пароль подходит")\n'
+        'else:\n'
+        '    print("Слишком короткий пароль")'
+    ),
+    "project-quiz": (
+        'answer = input().strip()\n'
+        'if answer == "42":\n'
+        '    print("Верно!")\n'
+        'else:\n'
+        '    print("Попробуй ещё раз")'
+    ),
+    "project-discount": (
+        'total = float(input())\n'
+        'if total >= 1000:\n'
+        '    total = total * 0.9\n'
+        'print(total)'
+    ),
+})
+
+
 class CourseTests(unittest.TestCase):
-    def test_course_has_nine_python_lessons(self):
-        self.assertEqual(len(LESSONS), 9)
+    def test_course_has_thirty_two_python_lessons_across_five_sections(self):
+        self.assertEqual(len(LESSONS), 32)
         self.assertEqual(len(LESSON_BY_ID), len(LESSONS))
+        self.assertEqual(
+            {lesson.section for lesson in LESSONS},
+            {
+                "Первые шаги",
+                "Числа и ввод",
+                "Условия и циклы",
+                "Текст и коллекции",
+                "Функции и проекты",
+            },
+        )
 
     def test_every_lesson_has_a_detailed_explanation(self):
         self.assertEqual(set(LESSON_GUIDES), set(LESSON_BY_ID))
@@ -56,6 +148,13 @@ class CourseTests(unittest.TestCase):
                 self.assertGreaterEqual(len(guide.steps), 3)
                 self.assertGreaterEqual(len(guide.parts), 3)
                 self.assertTrue(guide.common_mistake.strip())
+
+    def test_every_lesson_guide_example_matches_its_output(self):
+        for lesson_id, guide in LESSON_GUIDES.items():
+            with self.subTest(lesson=lesson_id):
+                result = run_python(guide.example_code, guide.example_input)
+                self.assertEqual(result.returncode, 0, result.output)
+                self.assertEqual(result.output.strip(), guide.example_output.strip())
 
     def test_f_string_lesson_explains_the_prefix_and_braces_directly(self):
         guide = LESSON_GUIDES["input"]
@@ -73,6 +172,43 @@ class CourseTests(unittest.TestCase):
                 result = check_solution(lesson, source, lesson.sample_input)
                 self.assertTrue(result.passed, result.message)
                 self.assertIsNotNone(result.run_result)
+
+    def test_additional_inputs_cover_other_branches_and_are_shown(self):
+        result = check_solution(
+            LESSON_BY_ID["types"],
+            SOLUTIONS["types"],
+            "2.5\n",
+        )
+        self.assertTrue(result.passed, result.message)
+        self.assertIn("Проверено вариантов: 2", result.message)
+        self.assertIn("3.0", result.run_result.output)
+        self.assertIn("5.75", result.run_result.output)
+
+    def test_elif_checker_catches_a_missing_low_score_branch(self):
+        source = (
+            'score = int(input())\n'
+            'if score >= 90:\n'
+            '    print("Отлично")\n'
+            'elif score >= 70:\n'
+            '    print("Хорошо")\n'
+            'else:\n'
+            '    print("Хорошо")'
+        )
+        result = check_solution(LESSON_BY_ID["elif"], source, "82\n")
+        self.assertFalse(result.passed)
+        self.assertIn("дополнительном примере №2", result.message)
+
+    def test_elif_requires_multiple_branches(self):
+        source = (
+            'score = int(input())\n'
+            'if score >= 70:\n'
+            '    print("Хорошо")\n'
+            'else:\n'
+            '    print("Нужно потренироваться")'
+        )
+        result = check_solution(LESSON_BY_ID["elif"], source, "82\n")
+        self.assertFalse(result.passed)
+        self.assertIn("ветку elif", result.message)
 
     def test_age_checker_accepts_free_wording_and_e_or_yo(self):
         source = (

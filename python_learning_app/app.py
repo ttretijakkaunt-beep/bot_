@@ -196,7 +196,7 @@ class PythonLearningApp(tk.Tk):
         ).pack(side="left")
         self.progress_count = tk.Label(
             progress_top,
-            text="0 / 9",
+            text=f"0 / {len(LESSONS)}",
             bg=COLORS["panel"],
             fg=COLORS["accent"],
             font=("Segoe UI", 9, "bold"),
@@ -220,13 +220,42 @@ class PythonLearningApp(tk.Tk):
             font=("Segoe UI", 8, "bold"),
         ).pack(anchor="w", padx=20, pady=(0, 8))
 
-        self.lesson_list = tk.Frame(self.sidebar, bg=COLORS["sidebar"])
-        self.lesson_list.pack(fill="x", padx=10)
+        self.lesson_scroll_area = tk.Frame(self.sidebar, bg=COLORS["sidebar"])
+        self.lesson_scroll_area.pack(fill="both", expand=True, padx=10)
+        self.lesson_canvas = tk.Canvas(
+            self.lesson_scroll_area,
+            bg=COLORS["sidebar"],
+            highlightthickness=0,
+            bd=0,
+        )
+        self.lesson_scrollbar = tk.Scrollbar(
+            self.lesson_scroll_area,
+            orient="vertical",
+            command=self.lesson_canvas.yview,
+        )
+        self.lesson_canvas.configure(yscrollcommand=self.lesson_scrollbar.set)
+        self.lesson_scrollbar.pack(side="right", fill="y")
+        self.lesson_canvas.pack(side="left", fill="both", expand=True)
+        self.lesson_list = tk.Frame(self.lesson_canvas, bg=COLORS["sidebar"])
+        self._lesson_list_window = self.lesson_canvas.create_window(
+            (0, 0), window=self.lesson_list, anchor="nw"
+        )
+        self.lesson_list.bind(
+            "<Configure>",
+            lambda _event: self.lesson_canvas.configure(
+                scrollregion=self.lesson_canvas.bbox("all")
+            ),
+        )
+        self.lesson_canvas.bind(
+            "<Configure>",
+            lambda event: self.lesson_canvas.itemconfigure(
+                self._lesson_list_window, width=event.width
+            ),
+        )
+        self._bind_lesson_scroll(self.lesson_canvas)
+        self._bind_lesson_scroll(self.lesson_list)
         self.lesson_buttons: dict[str, tk.Button] = {}
         self._refresh_lesson_list()
-
-        spacer = tk.Frame(self.sidebar, bg=COLORS["sidebar"])
-        spacer.pack(fill="both", expand=True)
 
         java_card = tk.Frame(
             self.sidebar,
@@ -291,7 +320,7 @@ class PythonLearningApp(tk.Tk):
         ).pack(side="left")
         self.lesson_counter = tk.Label(
             eyebrow_row,
-            text="УРОК 01 ИЗ 09",
+            text=f"УРОК 01 ИЗ {len(LESSONS):02d}",
             bg=COLORS["accent_dark"],
             fg=COLORS["accent"],
             font=("Segoe UI", 8, "bold"),
@@ -679,11 +708,59 @@ class PythonLearningApp(tk.Tk):
         )
         return button
 
+    def _bind_lesson_scroll(self, widget: tk.Widget) -> None:
+        widget.bind("<MouseWheel>", self._on_lesson_mousewheel)
+        widget.bind("<Button-4>", self._on_lesson_mousewheel)
+        widget.bind("<Button-5>", self._on_lesson_mousewheel)
+
+    def _on_lesson_mousewheel(self, event: tk.Event) -> str:
+        event_number = getattr(event, "num", 0)
+        if event_number == 4:
+            direction = -1
+        elif event_number == 5:
+            direction = 1
+        else:
+            direction = -1 if getattr(event, "delta", 0) > 0 else 1
+        self.lesson_canvas.yview_scroll(direction, "units")
+        return "break"
+
+    def _ensure_current_lesson_visible(self) -> None:
+        button = self.lesson_buttons.get(self.current_lesson_id)
+        if button is None or not self.lesson_canvas.winfo_exists():
+            return
+        self.lesson_canvas.update_idletasks()
+        canvas_height = self.lesson_canvas.winfo_height()
+        content_height = max(self.lesson_list.winfo_height(), 1)
+        item_top = button.winfo_y()
+        item_bottom = item_top + button.winfo_height()
+        view_top = self.lesson_canvas.canvasy(0)
+        view_bottom = view_top + canvas_height
+        if item_top < view_top:
+            self.lesson_canvas.yview_moveto(item_top / content_height)
+        elif item_bottom > view_bottom:
+            self.lesson_canvas.yview_moveto(max(0, (item_bottom - canvas_height) / content_height))
+
     def _refresh_lesson_list(self) -> None:
         for child in self.lesson_list.winfo_children():
             child.destroy()
         self.lesson_buttons.clear()
+        current_section = None
         for index, lesson in enumerate(LESSONS, start=1):
+            if lesson.section != current_section:
+                current_section = lesson.section
+                section_label = tk.Label(
+                    self.lesson_list,
+                    text=current_section.upper(),
+                    bg=COLORS["sidebar"],
+                    fg=COLORS["dim"],
+                    font=("Segoe UI", 7, "bold"),
+                    anchor="w",
+                    padx=10,
+                    pady=2,
+                )
+                section_label.pack(fill="x", pady=(9, 3))
+                self._bind_lesson_scroll(section_label)
+
             selected = lesson.id == self.current_lesson_id
             passed = lesson.id in self.completed
             marker = "✓" if passed else f"{index:02d}"
@@ -708,8 +785,10 @@ class PythonLearningApp(tk.Tk):
                 pady=8,
             )
             button.pack(fill="x", pady=1)
+            self._bind_lesson_scroll(button)
             self.lesson_buttons[lesson.id] = button
         self._update_progress()
+        self.after_idle(self._ensure_current_lesson_visible)
 
     def _update_progress(self) -> None:
         if not hasattr(self, "progress_count"):
@@ -782,14 +861,14 @@ class PythonLearningApp(tk.Tk):
         self._schedule_save()
 
     def _update_next_button(self) -> None:
-        current_index = LESSONS.index(self.current_lesson)
         is_complete = self.current_lesson_id in self.completed
-        if current_index == len(LESSONS) - 1 and is_complete:
+        course_complete = len(self.completed) == len(LESSONS)
+        if course_complete:
             text = "Курс пройден — поздравляем!"
             kind = "primary"
             enabled = False
         elif is_complete:
-            text = "Следующий урок  →"
+            text = "Продолжить курс  →"
             kind = "primary"
             enabled = True
         else:
@@ -810,11 +889,18 @@ class PythonLearningApp(tk.Tk):
     def _go_to_next_lesson(self) -> None:
         if self.current_lesson_id not in self.completed:
             return
-        index = LESSONS.index(self.current_lesson)
-        if index + 1 < len(LESSONS):
-            self._show_lesson(LESSONS[index + 1].id)
-        else:
+        if len(self.completed) == len(LESSONS):
             self._set_status("Курс пройден! Отличная работа.", "success")
+            return
+
+        current_index = LESSONS.index(self.current_lesson)
+        lesson_order = (*LESSONS[current_index + 1 :], *LESSONS[: current_index + 1])
+        next_lesson = next(
+            (lesson for lesson in lesson_order if lesson.id not in self.completed),
+            None,
+        )
+        if next_lesson is not None:
+            self._show_lesson(next_lesson.id)
 
     def _open_lesson_guide(self) -> None:
         current_window = getattr(self, "_guide_window", None)
