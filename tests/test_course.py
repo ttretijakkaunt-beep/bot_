@@ -184,19 +184,27 @@ class CourseTests(unittest.TestCase):
         self.assertIn("3.0", result.run_result.output)
         self.assertIn("5.75", result.run_result.output)
 
-    def test_elif_checker_catches_a_missing_low_score_branch(self):
+    def test_elif_checker_explains_a_mismatched_extra_case(self):
         source = (
             'score = int(input())\n'
             'if score >= 90:\n'
             '    print("Отлично")\n'
             'elif score >= 70:\n'
             '    print("Хорошо")\n'
+            'elif score >= 50:\n'
+            '    print("Средний")\n'
+            'elif score >= 30:\n'
+            '    print("Низкий")\n'
+            'elif score >= 20:\n'
+            '    print("Очень низкий")\n'
             'else:\n'
-            '    print("Хорошо")'
+            '    print("Нужно потренироваться")'
         )
-        result = check_solution(LESSON_BY_ID["elif"], source, "82\n")
+        result = check_solution(LESSON_BY_ID["elif"], source, "10\n")
         self.assertFalse(result.passed)
-        self.assertIn("дополнительном примере №2", result.message)
+        self.assertIn("дополнительном тесте с вводом 45", result.message)
+        self.assertIn("Ожидалось: Нужно потренироваться", result.run_result.output)
+        self.assertIn("Получено: Низкий", result.run_result.output)
 
     def test_elif_requires_multiple_branches(self):
         source = (

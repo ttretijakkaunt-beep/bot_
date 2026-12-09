@@ -521,8 +521,8 @@ EXTRA_LESSONS: tuple[Lesson, ...] = (
         title="Несколько вариантов: elif",
         subtitle="Выбери одно действие из нескольких.",
         concept="elif означает «иначе, если». Python проверяет условия сверху вниз и выполняет только первую подходящую ветку. Поэтому более высокий порог оценки нужно проверять раньше.",
-        task="Прочитай балл. От 90 выведи «Отлично», от 70 — «Хорошо», иначе — «Нужно потренироваться».",
-        hint="Используй if score >= 90, затем elif score >= 70 и в конце else.",
+        task="Прочитай балл. От 90 выведи «Отлично», от 70 — «Хорошо», иначе — «Нужно потренироваться». Проверка также запускает баллы 95 и 45.",
+        hint="Используй if score >= 90, затем elif score >= 70 и в конце else. Для 45 должна выполниться ветка else.",
         starter_code="# В поле ввода стоит 82. Добавь три варианта оценки\n",
         sample_input="82\n",
         expected_for_input=_grade_output,
@@ -1222,6 +1222,7 @@ _EXTRA_GUIDES: dict[str, LessonGuide] = {
             "Сначала проверь высокий результат: score >= 90.",
             "Следующей веткой elif проверь score >= 70.",
             "Добавь else для всех оставшихся баллов и отступи команды внутрь веток.",
+            "Проверка запускает ещё 95 и 45: для 45 должно получиться «Нужно потренироваться».",
         ),
         parts=(
             ("if", "Начинает первую проверку."),
@@ -1959,11 +1960,27 @@ def check_solution(
         if result.returncode != 0:
             return CheckResult(False, "Python нашёл ошибку при запуске. Посмотри подробности в окне результата.", result)
         if not _outputs_match(result.output, expected):
-            case_label = "текущем вводе" if index == 0 else f"дополнительном примере №{index}"
+            input_label = test_input.strip().replace("\r\n", "\n").replace("\n", " / ")
+            input_label = input_label or "без ввода"
+            case_label = (
+                f"вводе {input_label}"
+                if index == 0
+                else f"дополнительном тесте с вводом {input_label}"
+            )
+            actual = result.output.rstrip("\r\n")
+            details = RunResult(
+                output=(
+                    f"Проверка не пройдена при {case_label}.\n"
+                    f"Ввод: {input_label}\n"
+                    f"Ожидалось: {expected or '(ничего не выведено)'}\n"
+                    f"Получено: {actual or '(ничего не выведено)'}"
+                ),
+                returncode=result.returncode,
+            )
             return CheckResult(
                 False,
-                f"Код запустился, но ответ не совпал при {case_label}. Сверь результат и условие.",
-                result,
+                f"Ответ не совпал при {case_label}; ожидание и результат показаны ниже.",
+                details,
             )
         successful_runs.append((test_input, result.output.strip()))
 
