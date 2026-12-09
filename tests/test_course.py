@@ -7,6 +7,7 @@ from pathlib import Path
 from python_learning_app.course import (
     LESSON_BY_ID,
     LESSONS,
+    LESSON_GUIDES,
     RunResult,
     check_solution,
     run_python,
@@ -44,6 +45,15 @@ class CourseTests(unittest.TestCase):
     def test_course_has_nine_python_lessons(self):
         self.assertEqual(len(LESSONS), 9)
         self.assertEqual(len(LESSON_BY_ID), len(LESSONS))
+
+    def test_every_lesson_has_a_detailed_explanation(self):
+        self.assertEqual(set(LESSON_GUIDES), set(LESSON_BY_ID))
+        for lesson_id, guide in LESSON_GUIDES.items():
+            with self.subTest(lesson=lesson_id):
+                self.assertTrue(guide.explanation.strip())
+                self.assertTrue(guide.example_code.strip())
+                self.assertTrue(guide.example_output.strip())
+                self.assertGreaterEqual(len(guide.steps), 3)
 
     def test_all_reference_solutions_pass(self):
         for lesson_id, source in SOLUTIONS.items():

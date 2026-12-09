@@ -12,7 +12,15 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox
 
-from .course import LESSONS, LESSON_BY_ID, Lesson, RunResult, check_solution, run_python
+from .course import (
+    LESSONS,
+    LESSON_BY_ID,
+    LESSON_GUIDES,
+    Lesson,
+    RunResult,
+    check_solution,
+    run_python,
+)
 
 
 COLORS = {
@@ -309,6 +317,24 @@ class PythonLearningApp(tk.Tk):
             anchor="w",
         )
         self.lesson_subtitle_label.grid(row=2, column=0, sticky="w")
+        help_bar = tk.Frame(page_header, bg=COLORS["panel_alt"])
+        help_bar.grid(row=3, column=0, sticky="ew", pady=(10, 0))
+        tk.Label(
+            help_bar,
+            text=(
+                "Слева открой подробный разбор: там пример и шаги. Напиши код справа. "
+                "«Запустить» покажет результат, «Проверить» зачтёт задание. "
+                "Для input() вводи значения в поле под редактором."
+            ),
+            bg=COLORS["panel_alt"],
+            fg=COLORS["muted"],
+            font=("Segoe UI", 8),
+            justify="left",
+            anchor="w",
+            wraplength=760,
+            padx=11,
+            pady=8,
+        ).pack(fill="x")
 
         content = tk.Frame(self.main_area, bg=COLORS["background"])
         content.grid(row=1, column=0, sticky="nsew", padx=22, pady=(0, 20))
@@ -345,7 +371,17 @@ class PythonLearningApp(tk.Tk):
             wraplength=236,
             font=("Segoe UI", 10),
         )
-        self.concept_label.pack(fill="x", anchor="w", pady=(8, 15))
+        self.concept_label.pack(fill="x", anchor="w", pady=(8, 10))
+        self.guide_button = self._button(
+            panel_pad,
+            "Подробно: пример и шаги  →",
+            self._open_lesson_guide,
+            kind="secondary",
+            anchor="w",
+            padx=9,
+            pady=8,
+        )
+        self.guide_button.pack(fill="x", pady=(0, 11))
         self._divider(panel_pad)
         tk.Label(
             panel_pad,
@@ -779,6 +815,180 @@ class PythonLearningApp(tk.Tk):
             self._show_lesson(LESSONS[index + 1].id)
         else:
             self._set_status("Курс пройден! Отличная работа.", "success")
+
+    def _open_lesson_guide(self) -> None:
+        current_window = getattr(self, "_guide_window", None)
+        if current_window is not None and current_window.winfo_exists():
+            current_window.lift()
+            current_window.focus_force()
+            return
+
+        lesson = self.current_lesson
+        guide = LESSON_GUIDES[lesson.id]
+        window = tk.Toplevel(self)
+        self._guide_window = window
+        window.title(f"Подробный разбор: {lesson.title}")
+        window.configure(bg=COLORS["background"])
+        window.geometry("760x680")
+        window.minsize(620, 500)
+        window.transient(self)
+        window.grid_columnconfigure(0, weight=1)
+        window.grid_rowconfigure(1, weight=1)
+
+        header = tk.Frame(window, bg=COLORS["background"])
+        header.grid(row=0, column=0, sticky="ew", padx=22, pady=(18, 12))
+        tk.Label(
+            header,
+            text="РАЗБИРАЕМСЯ ШАГ ЗА ШАГОМ",
+            bg=COLORS["background"],
+            fg=COLORS["accent"],
+            font=("Segoe UI", 8, "bold"),
+        ).pack(anchor="w")
+        tk.Label(
+            header,
+            text=lesson.title,
+            bg=COLORS["background"],
+            fg=COLORS["text"],
+            font=("Segoe UI", 20, "bold"),
+            anchor="w",
+        ).pack(anchor="w", pady=(4, 0))
+
+        document_frame = tk.Frame(
+            window,
+            bg=COLORS["panel"],
+            highlightbackground=COLORS["border"],
+            highlightthickness=1,
+        )
+        document_frame.grid(row=1, column=0, sticky="nsew", padx=22)
+        document_frame.grid_columnconfigure(0, weight=1)
+        document_frame.grid_rowconfigure(0, weight=1)
+        document = tk.Text(
+            document_frame,
+            bg=COLORS["panel"],
+            fg=COLORS["text"],
+            font=("Segoe UI", 10),
+            wrap="word",
+            padx=18,
+            pady=15,
+            borderwidth=0,
+            highlightthickness=0,
+            state="normal",
+        )
+        document.grid(row=0, column=0, sticky="nsew")
+        document_scroll = tk.Scrollbar(
+            document_frame,
+            orient="vertical",
+            command=document.yview,
+            bg=COLORS["panel_alt"],
+            troughcolor=COLORS["panel"],
+            activebackground=COLORS["accent"],
+            relief="flat",
+            bd=0,
+            width=12,
+        )
+        document_scroll.grid(row=0, column=1, sticky="ns")
+        document.configure(yscrollcommand=document_scroll.set)
+        document.tag_configure(
+            "section",
+            foreground=COLORS["accent"],
+            font=("Segoe UI", 9, "bold"),
+            spacing1=9,
+            spacing3=4,
+        )
+        document.tag_configure(
+            "body",
+            foreground=COLORS["text"],
+            font=("Segoe UI", 10),
+            spacing3=9,
+        )
+        document.tag_configure(
+            "code",
+            foreground=COLORS["accent"],
+            background=COLORS["editor"],
+            font=("Consolas", 11),
+            lmargin1=10,
+            lmargin2=10,
+            rmargin=10,
+            spacing1=7,
+            spacing3=8,
+        )
+        document.tag_configure(
+            "input",
+            foreground=COLORS["blue"],
+            background=COLORS["editor"],
+            font=("Consolas", 10),
+            lmargin1=10,
+            lmargin2=10,
+            rmargin=10,
+            spacing1=5,
+            spacing3=7,
+        )
+        document.tag_configure(
+            "output",
+            foreground=COLORS["warning"],
+            background=COLORS["editor"],
+            font=("Consolas", 10),
+            lmargin1=10,
+            lmargin2=10,
+            rmargin=10,
+            spacing1=5,
+            spacing3=8,
+        )
+        document.tag_configure(
+            "note",
+            foreground=COLORS["muted"],
+            font=("Segoe UI", 9, "italic"),
+            spacing1=4,
+            spacing3=9,
+        )
+
+        document.insert("end", "ПОЧЕМУ ЭТО ВАЖНО\n", "section")
+        document.insert("end", guide.explanation + "\n\n", "body")
+        document.insert("end", "ПРИМЕР КОДА\n", "section")
+        document.insert("end", guide.example_code.rstrip() + "\n", "code")
+        document.insert("end", "ВВОД ДЛЯ ПРИМЕРА\n", "section")
+        document.insert(
+            "end",
+            (guide.example_input.rstrip("\n") if guide.example_input else "Не требуется — в этом примере нет input().") + "\n",
+            "input" if guide.example_input else "note",
+        )
+        document.insert("end", "ЧТО ПОЯВИТСЯ В РЕЗУЛЬТАТЕ\n", "section")
+        document.insert("end", guide.example_output + "\n", "output")
+        document.insert("end", "ЧТО ДЕЛАТЬ ПО ШАГАМ\n", "section")
+        for step_number, step in enumerate(guide.steps, start=1):
+            document.insert("end", f"{step_number}. {step}\n", "body")
+        document.insert("end", "ТВОЯ ЗАДАЧА\n", "section")
+        document.insert("end", lesson.task + "\n", "body")
+        document.insert(
+            "end",
+            "Подсказка, если застрял: " + lesson.hint,
+            "note",
+        )
+        document.configure(state="disabled")
+        document.see("1.0")
+
+        footer = tk.Frame(window, bg=COLORS["background"])
+        footer.grid(row=2, column=0, sticky="ew", padx=22, pady=14)
+        self._button(
+            footer,
+            "Понятно, вернуться к коду",
+            lambda: self._close_lesson_guide(window),
+            kind="primary",
+            padx=14,
+            pady=10,
+        ).pack(side="right")
+        window.protocol("WM_DELETE_WINDOW", lambda: self._close_lesson_guide(window))
+        window.bind("<Escape>", lambda _event: self._close_lesson_guide(window))
+        window.grab_set()
+        window.focus_force()
+
+    def _close_lesson_guide(self, window: tk.Toplevel) -> None:
+        try:
+            window.grab_release()
+        except tk.TclError:
+            pass
+        self._guide_window = None
+        window.destroy()
 
     def _toggle_hint(self) -> None:
         self._hint_visible = not self._hint_visible
