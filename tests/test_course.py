@@ -74,6 +74,54 @@ class CourseTests(unittest.TestCase):
                 self.assertTrue(result.passed, result.message)
                 self.assertIsNotNone(result.run_result)
 
+    def test_age_checker_accepts_free_wording_and_e_or_yo(self):
+        source = (
+            'age = int(input())\n'
+            'if age >= 18:\n'
+            '    print("Проходи, разрешен!")\n'
+            'else:\n'
+            '    print("Зайди позже")'
+        )
+        result = check_solution(LESSON_BY_ID["conditions"], source, "15\n")
+        self.assertTrue(result.passed, result.message)
+        self.assertIn("18", result.run_result.output)
+        self.assertIn("17", result.run_result.output)
+
+    def test_age_checker_accepts_a_free_form_prohibition(self):
+        source = (
+            'age = int(input())\n'
+            'if age >= 18:\n'
+            '    print("Проход разрешен")\n'
+            'else:\n'
+            '    print("Не входи")'
+        )
+        result = check_solution(LESSON_BY_ID["conditions"], source, "18\n")
+        self.assertTrue(result.passed, result.message)
+
+    def test_age_checker_rejects_reversed_permission_meaning(self):
+        source = (
+            'age = int(input())\n'
+            'if age >= 18:\n'
+            '    print("Нельзя")\n'
+            'else:\n'
+            '    print("Можно")'
+        )
+        result = check_solution(LESSON_BY_ID["conditions"], source, "20\n")
+        self.assertFalse(result.passed)
+        self.assertIn("запрет", result.message)
+
+    def test_age_checker_rejects_same_answer_in_both_branches(self):
+        source = (
+            'age = int(input())\n'
+            'if age >= 18:\n'
+            '    print("Можно")\n'
+            'else:\n'
+            '    print("Можно")'
+        )
+        result = check_solution(LESSON_BY_ID["conditions"], source, "20\n")
+        self.assertFalse(result.passed)
+        self.assertIn("одинаковый ответ", result.message)
+
     def test_runner_reads_program_input(self):
         result = run_python('value = input()\nprint("Ответ:", value)', "42\n")
         self.assertEqual(result.returncode, 0)

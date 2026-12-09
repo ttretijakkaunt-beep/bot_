@@ -5,10 +5,12 @@ from __future__ import annotations
 import ast
 import math
 import os
+import re
 import subprocess
 import sys
 import tempfile
 import threading
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -53,6 +55,7 @@ class Lesson:
     required_assignments: tuple[str, ...] = ()
     required_operators: tuple[str, ...] = ()
     duration: str = "5 минут"
+    semantic_check: str = ""
 
 
 @dataclass(frozen=True)
@@ -199,8 +202,8 @@ LESSONS: tuple[Lesson, ...] = (
             "иначе срабатывает else. В Python блоки обозначаются отступами."
         ),
         task=(
-            "Прочитай возраст. Если ему 18 или больше — выведи «Доступ разрешён», "
-            "иначе выведи «Пока рано»."
+            "Прочитай возраст. Если ему 18 или больше — выведи сообщение, что можно пройти. "
+            "Иначе сообщи, что пока нельзя. Формулировки выбери сам — важен смысл."
         ),
         hint="Сравни age >= 18. После if и else поставь двоеточие, строки кода внутри отступи на 4 пробела.",
         starter_code="age = int(input())\n\n# Добавь условие if / else\n",
@@ -210,6 +213,7 @@ LESSONS: tuple[Lesson, ...] = (
         required_calls=("input", "print"),
         required_operators=("GtE",),
         duration="7 минут",
+        semantic_check="age_gate",
     ),
     Lesson(
         id="loops",
@@ -424,9 +428,9 @@ LESSON_GUIDES: dict[str, LessonGuide] = {
         steps=(
             "В стартовом коде уже есть строка, которая читает возраст.",
             "Добавь строку if age >= 18:.",
-            'С новой строки и с отступом в четыре пробела напиши print("Доступ разрешён").',
-            'Добавь else: и внутри него с таким же отступом напиши print("Пока рано").',
-            "Проверь оба случая: 20 и 15 в поле ввода."
+            'С новой строки и с отступом в четыре пробела выведи своё сообщение о разрешении, например print("Можно проходить").',
+            'Добавь else: и выведи другое сообщение о запрете, например print("Пока рано"). Текст может быть любым, если он ясно передаёт смысл.',
+            "Для ручного запуска введи 20 или 15. Кнопка «Проверить» сама проверит 18 и 17 — вводить их не нужно."
         ),
         parts=(
             ("if", "Начинает проверку. Команды под ним выполняются только если выражение справа истинно."),
@@ -752,6 +756,135 @@ def _outputs_match(actual: str, expected: str) -> bool:
     return False
 
 
+def _normalize_age_message(output: str) -> str:
+    """Сводит регистр, ё/е, пробелы и пунктуацию к удобному виду."""
+    normalized = unicodedata.normalize("NFKC", output).casefold().replace("ё", "е")
+    normalized = re.sub(r"[^\w\s]", " ", normalized)
+    return re.sub(r"\s+", " ", normalized).strip()
+
+
+def _age_message_kind(output: str) -> str | None:
+    normalized = _normalize_age_message(output)
+    negative_phrases = (
+        "запрещ",
+        "нельзя",
+        "отказ",
+        "недоступ",
+        "не доступ",
+        "не разреш",
+        "не допущ",
+        "не допуска",
+        "не вход",
+        "не проход",
+        "не пуск",
+        "не впуск",
+        "не мож",
+        "не пропуск",
+        "недопуст",
+        "воспрещ",
+        "отклон",
+        "несовершеннолет",
+        "пока рано",
+        "рано",
+        "позже",
+        "закрыт",
+        "невозмож",
+        "denied",
+        "not allowed",
+        "access denied",
+        "blocked",
+        "no entry",
+    )
+    if any(phrase in normalized for phrase in negative_phrases):
+        return "deny"
+    if set(normalized.split()) & {"нет", "no"}:
+        return "deny"
+
+    positive_phrases = (
+        "разреш",
+        "доступ",
+        "можно",
+        "допущ",
+        "допуска",
+        "проход",
+        "впущ",
+        "входи",
+        "войти",
+        "добро пожал",
+        "совершеннолет",
+        "взросл",
+        "открыт",
+        "welcome",
+        "allowed",
+        "access granted",
+        "enter",
+    )
+    if any(phrase in normalized for phrase in positive_phrases):
+        return "allow"
+    if set(normalized.split()) & {"да", "yes", "ok", "okay"}:
+        return "allow"
+    return None
+
+
+def _check_age_gate(
+    source: str,
+    tree: ast.AST,
+    runner: Callable[[str, str], RunResult],
+) -> CheckResult:
+    if not any(isinstance(node, ast.If) and node.orelse for node in ast.walk(tree)):
+        return CheckResult(False, "Добавь ветку else: в ней должна быть команда для возраста меньше 18 лет.")
+
+    outputs: list[tuple[int, str]] = []
+    for age in (18, 17):
+        result = runner(source, f"{age}\n")
+        if result.timed_out:
+            return CheckResult(False, "Программа выполнялась слишком долго. Проверь условие и циклы.", result)
+        if result.output_limited:
+            return CheckResult(False, "Слишком много вывода. Проверь, не печатает ли цикл без остановки.", result)
+        if result.returncode != 0:
+            return CheckResult(False, "Python нашёл ошибку при запуске. Посмотри подробности в окне результата.", result)
+        outputs.append((age, result.output.strip()))
+
+    adult_output = outputs[0][1]
+    underage_output = outputs[1][1]
+    combined = RunResult(
+        output=(
+            "Проверка двух случаев:\n"
+            f"Возраст 18 → {adult_output or '(ничего не выведено)'}\n\n"
+            f"Возраст 17 → {underage_output or '(ничего не выведено)'}"
+        ),
+        returncode=0,
+    )
+    adult_normalized = _normalize_age_message(adult_output)
+    underage_normalized = _normalize_age_message(underage_output)
+    if not adult_normalized or not underage_normalized:
+        return CheckResult(False, "Добавь понятный вывод и в ветку if, и в ветку else.", combined)
+    if adult_normalized == underage_normalized:
+        return CheckResult(
+            False,
+            "Для 18 и 17 лет получился одинаковый ответ. Ветви if и else должны давать разные ответы.",
+            combined,
+        )
+    if _age_message_kind(adult_output) == "deny":
+        return CheckResult(
+            False,
+            "Для возраста 18 ответ звучит как запрет. В этой ветке должно быть разрешение.",
+            combined,
+        )
+    if _age_message_kind(underage_output) == "allow":
+        return CheckResult(
+            False,
+            "Для возраста 17 ответ звучит как разрешение. В ветке else должно быть отказано или сказано, что пока рано.",
+            combined,
+        )
+
+    return CheckResult(
+        True,
+        "Зачёт! Ветви дают разные ответы для 18 и 17 лет. Формулировки свободные; ё и е считаются одинаковыми.",
+        combined,
+    )
+
+
 def check_solution(
     lesson: Lesson,
     source: str,
@@ -802,6 +935,9 @@ def check_solution(
             False,
             _OPERATOR_HINTS.get(missing_operator, "Проверь математическое выражение."),
         )
+
+    if lesson.semantic_check == "age_gate":
+        return _check_age_gate(source, tree, runner)
 
     expected = lesson.expected_for_input(stdin)
     if expected is None:
