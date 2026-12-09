@@ -181,8 +181,9 @@ class CourseTests(unittest.TestCase):
         )
         self.assertTrue(result.passed, result.message)
         self.assertIn("Проверено вариантов: 2", result.message)
-        self.assertIn("3.0", result.run_result.output)
-        self.assertIn("5.75", result.run_result.output)
+        self.assertIn("Пример 1 · ввод: 2.5\n3.0", result.run_result.output)
+        self.assertIn("Пример 2 · ввод: 5.25\n5.75", result.run_result.output)
+        self.assertNotIn("\\n", result.run_result.output)
 
     def test_elif_checker_explains_a_mismatched_extra_case(self):
         source = (

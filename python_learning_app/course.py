@@ -2030,9 +2030,9 @@ def check_solution(
         reports = []
         for index, (test_input, output) in enumerate(successful_runs, start=1):
             input_label = test_input.strip() or "без ввода"
-            reports.append(f"Пример {index} · ввод: {input_label}\\n{output}")
+            reports.append(f"Пример {index} · ввод: {input_label}\n{output}")
         combined_result = RunResult(
-            output="Проверены разные варианты ввода:\\n\\n" + "\\n\\n".join(reports),
+            output="Проверены разные варианты ввода:\n\n" + "\n\n".join(reports),
             returncode=0,
         )
 
